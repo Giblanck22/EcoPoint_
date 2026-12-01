@@ -1,0 +1,66 @@
+
+/* Identidade visual do EcoPoint */
+
+:root {
+  --verde-floresta: #123d2b;
+  --verde-principal: #238b57;
+  --verde-lima: #bce36d;
+  --fundo: #f5f8f3;
+  --branco: #ffffff;
+  --texto: #24352b;
+}
+
+/* Reset do CSS */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  min-height: 100vh;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background-color: var(--fundo);
+  color: var(--texto);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+/* Navegação suave */
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Compensa a altura do Header */
+
+main[id],
+section[id] {
+  scroll-margin-top: 165px !important;
+}
+
+@media (max-width: 800px) {
+  main[id],
+  section[id] {
+    scroll-margin-top: 95px !important;
+  }
+}
