@@ -43,3 +43,4 @@ __screenshots__/
 !.env.example
 __pycache__/
 *.py[cod]
+back-end/ecopoint.db
