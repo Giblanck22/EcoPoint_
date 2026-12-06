@@ -1,10 +1,9 @@
-
 <script setup>
 import { ref } from 'vue'
 
 import {
   useRouter,
-  RouterLink
+  RouterLink,
 } from 'vue-router'
 
 import {
@@ -18,7 +17,8 @@ import {
   ArrowRight,
   Leaf,
   Gift,
-  CheckCircle
+  CheckCircle,
+  LoaderCircle,
 } from 'lucide-vue-next'
 
 import { cadastrar } from '../services/auth.js'
@@ -34,8 +34,11 @@ const mostrarSenha = ref(false)
 const mostrarConfirmacao = ref(false)
 
 const erro = ref('')
+const carregando = ref(false)
 
-function criarConta() {
+async function criarConta() {
+  if (carregando.value) return
+
   erro.value = ''
 
   if (senha.value !== confirmarSenha.value) {
@@ -43,33 +46,33 @@ function criarConta() {
     return
   }
 
+  carregando.value = true
+
   try {
-    cadastrar(
+    await cadastrar(
       nome.value,
       email.value,
       senha.value
     )
 
-    router.push('/inicio')
+    await router.replace('/inicio')
   } catch (error) {
     erro.value = error.message
+  } finally {
+    carregando.value = false
   }
 }
 </script>
 
 <template>
   <main class="auth-page">
-
-    <!-- Painel esquerdo -->
     <section class="auth-painel">
-
       <div class="auth-logo">
         <Recycle :size="38" />
         <span>Eco<strong>Point</strong></span>
       </div>
 
       <div class="auth-apresentacao">
-
         <div class="auth-ilustracao">
           <Leaf :size="115" :stroke-width="1.5" />
         </div>
@@ -90,7 +93,6 @@ function criarConta() {
         </p>
 
         <div class="auth-beneficios">
-
           <div>
             <Leaf :size="22" />
             Contribua com o meio ambiente
@@ -105,20 +107,14 @@ function criarConta() {
             <Gift :size="22" />
             Ganhe descontos nas suas compras
           </div>
-
         </div>
-
       </div>
 
       <small>EcoPoint — Projeto acadêmico</small>
-
     </section>
 
-    <!-- Formulário -->
     <section class="auth-area">
-
       <div class="auth-form-container">
-
         <div class="auth-icone">
           <UserPlus :size="28" />
         </div>
@@ -137,11 +133,9 @@ function criarConta() {
           class="auth-form"
           @submit.prevent="criarConta"
         >
-
           <label for="nome">Nome completo</label>
 
           <div class="auth-campo">
-
             <UserRound :size="19" />
 
             <input
@@ -150,15 +144,15 @@ function criarConta() {
               type="text"
               placeholder="Seu nome completo"
               autocomplete="name"
+              minlength="3"
+              :disabled="carregando"
               required
             />
-
           </div>
 
           <label for="email">E-mail</label>
 
           <div class="auth-campo">
-
             <Mail :size="19" />
 
             <input
@@ -167,15 +161,14 @@ function criarConta() {
               type="email"
               placeholder="seu@email.com"
               autocomplete="email"
+              :disabled="carregando"
               required
             />
-
           </div>
 
           <label for="senha">Senha</label>
 
           <div class="auth-campo">
-
             <LockKeyhole :size="19" />
 
             <input
@@ -185,30 +178,23 @@ function criarConta() {
               placeholder="Crie uma senha"
               autocomplete="new-password"
               minlength="6"
+              :disabled="carregando"
               required
             />
 
             <button
               type="button"
               class="auth-eye"
-              :aria-label="mostrarSenha
-                ? 'Ocultar senha'
-                : 'Mostrar senha'"
+              :aria-label="
+                mostrarSenha
+                  ? 'Ocultar senha'
+                  : 'Mostrar senha'
+              "
               @click="mostrarSenha = !mostrarSenha"
             >
-
-              <EyeOff
-                v-if="mostrarSenha"
-                :size="19"
-              />
-
-              <Eye
-                v-else
-                :size="19"
-              />
-
+              <EyeOff v-if="mostrarSenha" :size="19" />
+              <Eye v-else :size="19" />
             </button>
-
           </div>
 
           <small class="auth-ajuda">
@@ -220,41 +206,41 @@ function criarConta() {
           </label>
 
           <div class="auth-campo">
-
             <LockKeyhole :size="19" />
 
             <input
               id="confirmar-senha"
               v-model="confirmarSenha"
-              :type="mostrarConfirmacao
-                ? 'text'
-                : 'password'"
+              :type="
+                mostrarConfirmacao
+                  ? 'text'
+                  : 'password'
+              "
               placeholder="Repita sua senha"
               autocomplete="new-password"
+              :disabled="carregando"
               required
             />
 
             <button
               type="button"
               class="auth-eye"
-              :aria-label="mostrarConfirmacao
-                ? 'Ocultar confirmação'
-                : 'Mostrar confirmação'"
-              @click="mostrarConfirmacao = !mostrarConfirmacao"
+              :aria-label="
+                mostrarConfirmacao
+                  ? 'Ocultar confirmação'
+                  : 'Mostrar confirmação'
+              "
+              @click="
+                mostrarConfirmacao = !mostrarConfirmacao
+              "
             >
-
               <EyeOff
                 v-if="mostrarConfirmacao"
                 :size="19"
               />
 
-              <Eye
-                v-else
-                :size="19"
-              />
-
+              <Eye v-else :size="19" />
             </button>
-
           </div>
 
           <div
@@ -268,33 +254,56 @@ function criarConta() {
           <button
             type="submit"
             class="auth-botao"
+            :disabled="carregando"
           >
-            Criar minha conta
-            <ArrowRight :size="19" />
-          </button>
+            {{
+              carregando
+                ? 'Criando conta...'
+                : 'Criar minha conta'
+            }}
 
+            <LoaderCircle
+              v-if="carregando"
+              :size="19"
+              class="carregando"
+            />
+
+            <ArrowRight v-else :size="19" />
+          </button>
         </form>
 
         <div class="auth-redirecionar">
-
           Já possui uma conta?
 
           <RouterLink to="/login">
             Faça login
           </RouterLink>
-
         </div>
 
         <p class="auth-ajuda">
           Ambiente demonstrativo. Não utilize
           dados pessoais ou senhas reais.
         </p>
-
       </div>
-
     </section>
-
   </main>
 </template>
 
 <style src="../assets/auth.css"></style>
+
+<style scoped>
+.auth-botao:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.carregando {
+  animation: girar 1s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>

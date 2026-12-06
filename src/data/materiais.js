@@ -1,38 +1,71 @@
+import { reactive } from 'vue'
+import { buscarMateriais } from '../services/usuario.js'
 
-export const materiais = [
-  {
-    id: 1,
-    nome: 'Papel',
-    pontos: 20,
+// Configurações visuais dos materiais
+const estilos = {
+  papel: {
     icone: 'Newspaper',
     cor: '#3979be'
   },
-  {
-    id: 2,
-    nome: 'Vidro',
-    pontos: 30,
+
+  vidro: {
     icone: 'Wine',
     cor: '#238b57'
   },
-  {
-    id: 3,
-    nome: 'Plástico',
-    pontos: 50,
+
+  plastico: {
     icone: 'Milk',
     cor: '#d45648'
   },
-  {
-    id: 4,
-    nome: 'Metais',
-    pontos: 80,
+
+  metais: {
     icone: 'Cog',
     cor: '#ad872e'
   },
-  {
-    id: 5,
-    nome: 'Alumínio',
-    pontos: 120,
+
+  metal: {
+    icone: 'Cog',
+    cor: '#ad872e'
+  },
+
+  aluminio: {
     icone: 'Cylinder',
     cor: '#677b84'
   }
-]
+}
+
+// Lista reativa de materiais
+export const materiais = reactive([])
+
+// Padroniza os nomes dos materiais
+function normalizar(nome) {
+  return String(nome)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
+// Busca os materiais cadastrados no banco
+export async function carregarMateriais() {
+  const dados = await buscarMateriais()
+
+  const lista = dados.map(material => {
+    const estilo = estilos[normalizar(material.nome)] || {
+      icone: 'Cylinder',
+      cor: '#238b57'
+    }
+
+    return {
+      id: material.id,
+      nome: material.nome,
+      pontos: Number(material.pontos),
+      icone: estilo.icone,
+      cor: estilo.cor
+    }
+  })
+
+  materiais.splice(0, materiais.length, ...lista)
+
+  return materiais
+}

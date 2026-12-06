@@ -44,3 +44,10 @@ __screenshots__/
 __pycache__/
 *.py[cod]
 back-end/ecopoint.db
+
+# Back-end Python
+.venv/
+__pycache__/
+*.pyc
+*.db
+.env

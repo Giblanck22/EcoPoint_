@@ -1,6 +1,10 @@
-
 <script setup>
-import { ref, computed } from 'vue'
+import {
+  ref,
+  computed,
+  onMounted,
+  watch
+} from 'vue'
 
 import {
   Newspaper,
@@ -13,7 +17,10 @@ import {
   Info
 } from 'lucide-vue-next'
 
-import { materiais } from '../data/materiais.js'
+import {
+  materiais,
+  carregarMateriais
+} from '../data/materiais.js'
 
 // Ícones disponíveis
 const icones = {
@@ -24,20 +31,49 @@ const icones = {
   Cylinder
 }
 
-// Dados do simulador
-const materialSelecionado = ref(3)
+// Estados do componente
+const materialSelecionado = ref(null)
 const peso = ref(1)
+const carregando = ref(true)
+const erro = ref('')
 
 // Localiza o material selecionado
 const materialAtual = computed(() => {
   return materiais.find(
-    material => material.id === materialSelecionado.value
+    material =>
+      material.id === materialSelecionado.value
   )
 })
 
+// Atualiza a seleção quando os materiais mudarem
+watch(
+  materiais,
+  () => {
+    const existe = materiais.some(
+      material =>
+        material.id === materialSelecionado.value
+    )
+
+    if (!existe) {
+      materialSelecionado.value =
+        materiais.find(
+          material => material.nome === 'Plástico'
+        )?.id ?? materiais[0]?.id ?? null
+    }
+  },
+  { immediate: true }
+)
+
 // Calcula os pontos automaticamente
 const pontosEstimados = computed(() => {
-  const pesoValido = Math.max(0, Number(peso.value) || 0)
+  if (!materialAtual.value) {
+    return 0
+  }
+
+  const pesoValido = Math.max(
+    0,
+    Number(peso.value) || 0
+  )
 
   return Math.floor(
     pesoValido * materialAtual.value.pontos
@@ -51,6 +87,30 @@ const valorEstimado = computed(() => {
       style: 'currency',
       currency: 'BRL'
     })
+})
+
+// Busca os materiais no back-end
+async function carregarDados() {
+  carregando.value = true
+  erro.value = ''
+
+  try {
+    await carregarMateriais()
+  } catch (error) {
+    erro.value = error.message
+
+    console.error(
+      'Erro ao carregar materiais:',
+      error
+    )
+  } finally {
+    carregando.value = false
+  }
+}
+
+// Carrega os materiais ao abrir a página
+onMounted(() => {
+  carregarDados()
 })
 </script>
 
@@ -68,123 +128,169 @@ const valorEstimado = computed(() => {
       </p>
     </div>
 
-    <!-- Cards dos materiais -->
+    <!-- Carregamento -->
 
-    <div class="materiais-grid">
+    <div
+      v-if="carregando"
+      class="status-carregando"
+    >
+      <div class="spinner"></div>
 
-      <article
-        v-for="material in materiais"
-        :key="material.id"
-        class="material-card"
-      >
-
-        <div
-          class="material-icone"
-          :style="{
-            color: material.cor,
-            backgroundColor: material.cor + '18'
-          }"
-        >
-          <component
-            :is="icones[material.icone]"
-            :size="34"
-          />
-        </div>
-
-        <h3>{{ material.nome }}</h3>
-
-        <strong>{{ material.pontos }}</strong>
-
-        <small>EcoPoints/kg</small>
-
-      </article>
-
+      Carregando materiais recicláveis...
     </div>
 
-    <!-- Simulador -->
+    <!-- Mensagem de erro -->
 
-    <div class="simulador">
+    <div
+      v-else-if="erro"
+      class="status-erro"
+      role="alert"
+    >
+      <p>{{ erro }}</p>
 
-      <div class="simulador-titulo">
-        <Calculator :size="32" />
+      <button
+        type="button"
+        @click="carregarDados"
+      >
+        Tentar novamente
+      </button>
+    </div>
 
-        <div>
-          <h3>Simule seus EcoPoints</h3>
-          <p>Descubra quanto vale sua próxima entrega.</p>
-        </div>
-      </div>
+    <!-- Nenhum material cadastrado -->
 
-      <div class="simulador-conteudo">
+    <div
+      v-else-if="materiais.length === 0"
+      class="status-vazio"
+    >
+      Nenhum material reciclável cadastrado.
+    </div>
 
-        <div class="campos">
+    <template v-else>
 
-          <div class="campo">
-            <label for="material">
-              Material reciclável
-            </label>
+      <!-- Cards dos materiais -->
 
-            <select
-              id="material"
-              v-model="materialSelecionado"
-            >
-              <option
-                v-for="material in materiais"
-                :key="material.id"
-                :value="material.id"
-              >
-                {{ material.nome }}
-              </option>
-            </select>
-          </div>
+      <div class="materiais-grid">
 
-          <div class="campo">
-            <label for="peso">
-              Peso estimado (kg)
-            </label>
+        <article
+          v-for="material in materiais"
+          :key="material.id"
+          class="material-card"
+        >
 
-            <input
-              id="peso"
-              v-model.number="peso"
-              type="number"
-              min="0"
-              step="0.1"
-              placeholder="Digite o peso"
+          <div
+            class="material-icone"
+            :style="{
+              color: material.cor,
+              backgroundColor: material.cor + '18'
+            }"
+          >
+            <component
+              :is="icones[material.icone] || Cylinder"
+              :size="34"
             />
           </div>
 
+          <h3>{{ material.nome }}</h3>
+
+          <strong>{{ material.pontos }}</strong>
+
+          <small>EcoPoints/kg</small>
+
+        </article>
+
+      </div>
+
+      <!-- Simulador -->
+
+      <div class="simulador">
+
+        <div class="simulador-titulo">
+          <Calculator :size="32" />
+
+          <div>
+            <h3>Simule seus EcoPoints</h3>
+
+            <p>
+              Descubra quanto vale sua próxima entrega.
+            </p>
+          </div>
         </div>
 
-        <div class="resultado">
+        <div class="simulador-conteudo">
 
-          <Coins :size="36" />
+          <div class="campos">
 
-          <small>Sua entrega poderá render</small>
+            <div class="campo">
+              <label for="material">
+                Material reciclável
+              </label>
 
-          <strong>
-            {{ pontosEstimados.toLocaleString('pt-BR') }}
-          </strong>
+              <select
+                id="material"
+                v-model="materialSelecionado"
+              >
+                <option
+                  v-for="material in materiais"
+                  :key="material.id"
+                  :value="material.id"
+                >
+                  {{ material.nome }}
+                </option>
+              </select>
+            </div>
 
-          <span>EcoPoints</span>
+            <div class="campo">
+              <label for="peso">
+                Peso estimado (kg)
+              </label>
+
+              <input
+                id="peso"
+                v-model.number="peso"
+                type="number"
+                min="0"
+                step="0.1"
+                placeholder="Digite o peso"
+              />
+            </div>
+
+          </div>
+
+          <div class="resultado">
+
+            <Coins :size="36" />
+
+            <small>
+              Sua entrega poderá render
+            </small>
+
+            <strong>
+              {{ pontosEstimados.toLocaleString('pt-BR') }}
+            </strong>
+
+            <span>EcoPoints</span>
+
+            <p>
+              Equivalente a {{ valorEstimado }}
+              em saldo de pontos
+            </p>
+
+          </div>
+
+        </div>
+
+        <div class="aviso">
+          <Info :size="18" />
 
           <p>
-            Equivalente a {{ valorEstimado }}
-            em saldo de pontos
+            A pontuação definitiva será confirmada
+            pela cooperativa após a pesagem.
           </p>
-
         </div>
 
       </div>
 
-      <div class="aviso">
-        <Info :size="18" />
-
-        <p>
-          A pontuação definitiva será confirmada
-          pela cooperativa após a pesagem.
-        </p>
-      </div>
-
-    </div>
+    </template>
 
   </section>
 </template>
@@ -375,6 +481,61 @@ const valorEstimado = computed(() => {
   margin-top: 24px;
   font-size: 13px;
   color: #627267;
+}
+
+/* Estados de carregamento */
+
+.status-carregando,
+.status-vazio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 30px;
+  background: white;
+  border: 1px solid #dfe8db;
+  border-radius: 12px;
+  color: #627267;
+  font-size: 14px;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid #dfe8db;
+  border-top-color: var(--verde-principal);
+  border-radius: 50%;
+  animation: girar 0.8s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Mensagem de erro */
+
+.status-erro {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  padding: 20px;
+  color: #b91c1c;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.status-erro button {
+  background: #b91c1c;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
 }
 
 /* Responsividade */

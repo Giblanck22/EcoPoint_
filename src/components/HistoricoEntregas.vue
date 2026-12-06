@@ -1,28 +1,37 @@
-
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { History, Search, Recycle } from 'lucide-vue-next'
 
+import {
+  listarEntregasCooperativa
+} from '../services/cooperativa.js'
+
 const entregas = ref([])
 const pesquisa = ref('')
 const filtroStatus = ref('Todas')
+const carregando = ref(true)
+const erro = ref('')
 
-function carregarEntregas() {
+async function carregarEntregas() {
+  carregando.value = true
+  erro.value = ''
+
   try {
-    entregas.value = JSON.parse(
-      localStorage.getItem('ecopoint_entregas') || '[]'
-    )
-  } catch {
-    entregas.value = []
+    entregas.value = await listarEntregasCooperativa()
+  } catch (error) {
+    erro.value = error.message
+  } finally {
+    carregando.value = false
   }
 }
 
 const entregasFiltradas = computed(() => {
-  return entregas.value.filter(entrega => {
-    const termo = pesquisa.value.toLowerCase()
+  const termo = pesquisa.value.trim().toLowerCase()
 
+  return entregas.value.filter(entrega => {
     const correspondePesquisa =
       (entrega.cooperado || '').toLowerCase().includes(termo) ||
+      (entrega.cooperado_email || '').toLowerCase().includes(termo) ||
       (entrega.material || '').toLowerCase().includes(termo)
 
     const correspondeStatus =
@@ -36,7 +45,9 @@ const entregasFiltradas = computed(() => {
 const totalPeso = computed(() =>
   entregasFiltradas.value.reduce(
     (total, entrega) =>
-      total + Number(entrega.pesoConfirmado ?? entrega.peso ?? 0),
+      total + Number(
+        entrega.peso_confirmado ?? entrega.peso ?? 0
+      ),
     0
   )
 )
@@ -76,7 +87,7 @@ onMounted(carregarEntregas)
         <Search />
         <input
           v-model="pesquisa"
-          placeholder="Buscar cooperado ou material..."
+          placeholder="Buscar cooperado, e-mail ou material..."
         />
       </div>
 
@@ -88,7 +99,21 @@ onMounted(carregarEntregas)
     </div>
 
     <div class="tabela-container">
-      <div v-if="entregasFiltradas.length === 0" class="vazio">
+      <div v-if="carregando" class="vazio">
+        Carregando histórico...
+      </div>
+
+      <div v-else-if="erro" class="vazio">
+        <p>{{ erro }}</p>
+        <button @click="carregarEntregas">
+          Tentar novamente
+        </button>
+      </div>
+
+      <div
+        v-else-if="entregasFiltradas.length === 0"
+        class="vazio"
+      >
         <Recycle />
         <strong>Nenhuma entrega encontrada</strong>
         <p>Os registros aparecerão aqui quando forem cadastrados.</p>
@@ -107,16 +132,34 @@ onMounted(carregarEntregas)
           </thead>
 
           <tbody>
-            <tr v-for="entrega in entregasFiltradas" :key="entrega.id">
-              <td>{{ entrega.cooperado }}</td>
-              <td>{{ entrega.material }}</td>
+            <tr
+              v-for="entrega in entregasFiltradas"
+              :key="entrega.id"
+            >
               <td>
-                {{ Number(entrega.pesoConfirmado ?? entrega.peso).toFixed(2) }} kg
+                <strong>{{ entrega.cooperado }}</strong>
+                <small>{{ entrega.cooperado_email }}</small>
               </td>
+
+              <td>{{ entrega.material }}</td>
+
+              <td>
+                {{
+                  Number(
+                    entrega.peso_confirmado ?? entrega.peso
+                  ).toFixed(2)
+                }} kg
+              </td>
+
               <td>{{ formatarData(entrega.data) }}</td>
+
               <td>
                 <span
-                  :class="entrega.status === 'Confirmada' ? 'confirmada' : 'pendente'"
+                  :class="
+                    entrega.status === 'Confirmada'
+                      ? 'confirmada'
+                      : 'pendente'
+                  "
                 >
                   {{ entrega.status }}
                 </span>
@@ -251,7 +294,14 @@ th {
   font-weight: 600;
 }
 
-.pendente, .confirmada {
+td small {
+  display: block;
+  color: #75867a;
+  margin-top: 5px;
+}
+
+.pendente,
+.confirmada {
   padding: 5px 9px;
   border-radius: 20px;
   font-size: 11px;
@@ -289,7 +339,16 @@ th {
   margin: 0;
 }
 
-@media(max-width: 600px) {
+.vazio button {
+  background: #124632;
+  color: white;
+  border: none;
+  border-radius: 7px;
+  padding: 10px 15px;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
   .filtros {
     flex-direction: column;
   }

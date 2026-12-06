@@ -1,23 +1,41 @@
 <script setup>
+import { ref, onMounted, onUnmounted } from 'vue'
+
+import {
+  Recycle,
+  Wallet,
+  UserRound,
+  ChevronDown,
+  Menu,
+  X,
+  LogOut,
+} from 'lucide-vue-next'
+
 defineOptions({
   name: 'EcoHeader',
 })
-import { ref, onMounted, onUnmounted } from 'vue'
 
-import { Recycle, Wallet, UserRound, ChevronDown, Menu, X } from 'lucide-vue-next'
-
-// Recebe o saldo atualizado do App.vue
+// Propriedades recebidas do HomeView
 defineProps({
   saldo: {
     type: Number,
     default: 0,
   },
+  nomeUsuario: {
+    type: String,
+    default: 'reciclador',
+  },
 })
 
-// Controle do menu mobile
-const menuAberto = ref(false)
+// Eventos
+const emit = defineEmits(['sair'])
 
-// Controle do link selecionado
+// Controle dos menus
+const menuAberto = ref(false)
+const perfilAberto = ref(false)
+const perfilWrapper = ref(null)
+
+// Controle da seção selecionada
 const secaoAtiva = ref('#inicio')
 
 // Links de navegação
@@ -60,26 +78,73 @@ const links = [
 function selecionarSecao(destino) {
   secaoAtiva.value = destino
   menuAberto.value = false
+  perfilAberto.value = false
 }
 
-// Atualiza o link ativo quando a URL muda
+// Atualiza a seção ativa
 function atualizarSecao() {
   secaoAtiva.value = window.location.hash || '#inicio'
 }
 
-// Formata o saldo de EcoPoints
+// Formata o saldo
 function formatarSaldo(valor) {
   return Number(valor).toLocaleString('pt-BR')
+}
+
+// Abre ou fecha o menu do perfil
+function alternarPerfil() {
+  perfilAberto.value = !perfilAberto.value
+  menuAberto.value = false
+}
+
+// Abre ou fecha o menu mobile
+function alternarMenu() {
+  menuAberto.value = !menuAberto.value
+  perfilAberto.value = false
+}
+
+// Encerra a sessão
+function sairDaConta() {
+  perfilAberto.value = false
+  menuAberto.value = false
+
+  emit('sair')
+}
+
+// Fecha o perfil ao clicar fora
+function fecharAoClicarFora(evento) {
+  if (
+    perfilWrapper.value &&
+    !perfilWrapper.value.contains(evento.target)
+  ) {
+    perfilAberto.value = false
+  }
+}
+
+// Fecha os menus ao pressionar ESC
+function fecharComEscape(evento) {
+  if (evento.key === 'Escape') {
+    perfilAberto.value = false
+    menuAberto.value = false
+  }
 }
 
 onMounted(() => {
   atualizarSecao()
 
   window.addEventListener('hashchange', atualizarSecao)
+
+  document.addEventListener('click', fecharAoClicarFora)
+
+  document.addEventListener('keydown', fecharComEscape)
 })
 
 onUnmounted(() => {
   window.removeEventListener('hashchange', atualizarSecao)
+
+  document.removeEventListener('click', fecharAoClicarFora)
+
+  document.removeEventListener('keydown', fecharComEscape)
 })
 </script>
 
@@ -89,50 +154,138 @@ onUnmounted(() => {
     <div class="header-superior">
       <div class="header-container">
         <!-- Logo -->
-        <a href="#inicio" class="logo" @click="selecionarSecao('#inicio')">
+        <a
+          href="#inicio"
+          class="logo"
+          @click="selecionarSecao('#inicio')"
+        >
           <div class="logo-icon">
             <Recycle :size="33" :stroke-width="2.2" />
           </div>
 
-          <span class="logo-texto"> Eco<span>Point</span> </span>
+          <span class="logo-texto">
+            Eco<span>Point</span>
+          </span>
         </a>
 
         <!-- Área direita -->
         <div class="header-acoes">
           <!-- Saldo de EcoPoints -->
-          <a href="#extrato" class="saldo-header" @click="selecionarSecao('#extrato')">
+          <a
+            href="#extrato"
+            class="saldo-header"
+            @click="selecionarSecao('#extrato')"
+          >
             <Wallet :size="25" />
 
             <div class="saldo-info">
               <span>Meu saldo</span>
 
-              <strong> {{ formatarSaldo(saldo) }} EcoPoints </strong>
+              <strong>
+                {{ formatarSaldo(saldo) }} EcoPoints
+              </strong>
             </div>
           </a>
 
           <!-- Perfil do usuário -->
-          <a href="#dashboard" class="perfil" @click="selecionarSecao('#dashboard')">
-            <div class="perfil-icon">
-              <UserRound :size="22" />
-            </div>
+          <div
+            ref="perfilWrapper"
+            class="perfil-wrapper"
+          >
+            <button
+              type="button"
+              class="perfil"
+              aria-label="Menu da minha conta"
+              :aria-expanded="perfilAberto"
+              aria-controls="menu-perfil"
+              @click="alternarPerfil"
+            >
+              <div class="perfil-icon">
+                <UserRound :size="22" />
+              </div>
 
-            <div class="perfil-info">
-              <span>Olá, reciclador!</span>
+              <div class="perfil-info">
+                <span>Olá, {{ nomeUsuario }}!</span>
 
-              <strong>Minha conta</strong>
-            </div>
+                <strong>Minha conta</strong>
+              </div>
 
-            <ChevronDown :size="16" class="perfil-seta" />
-          </a>
+              <ChevronDown
+                :size="16"
+                class="perfil-seta"
+                :class="{ girada: perfilAberto }"
+              />
+            </button>
+
+            <!-- Menu suspenso -->
+            <Transition name="dropdown">
+              <div
+                v-if="perfilAberto"
+                id="menu-perfil"
+                class="perfil-dropdown"
+              >
+                <!-- Identificação do usuário -->
+                <div class="dropdown-usuario">
+                  <div class="dropdown-avatar">
+                    <UserRound :size="22" />
+                  </div>
+
+                  <div class="dropdown-info">
+                    <strong>{{ nomeUsuario }}</strong>
+                    <span>Reciclador EcoPoint</span>
+                  </div>
+                </div>
+
+                <div class="dropdown-divisor"></div>
+
+                <!-- Minha conta -->
+                <a
+                  href="#dashboard"
+                  class="dropdown-item"
+                  @click="selecionarSecao('#dashboard')"
+                >
+                  <UserRound :size="18" />
+
+                  Minha conta
+                </a>
+
+                <!-- Meu saldo -->
+                <a
+                  href="#extrato"
+                  class="dropdown-item"
+                  @click="selecionarSecao('#extrato')"
+                >
+                  <Wallet :size="18" />
+
+                  Meu extrato
+                </a>
+
+                <div class="dropdown-divisor"></div>
+
+                <!-- Sair da conta -->
+                <button
+                  type="button"
+                  class="dropdown-item sair"
+                  @click="sairDaConta"
+                >
+                  <LogOut :size="18" />
+
+                  Sair da conta
+                </button>
+              </div>
+            </Transition>
+          </div>
 
           <!-- Botão menu mobile -->
           <button
             class="menu-mobile"
             type="button"
-            :aria-label="menuAberto ? 'Fechar menu' : 'Abrir menu'"
+            :aria-label="
+              menuAberto ? 'Fechar menu' : 'Abrir menu'
+            "
             :aria-expanded="menuAberto"
             aria-controls="menu-navegacao"
-            @click="menuAberto = !menuAberto"
+            @click="alternarMenu"
           >
             <X v-if="menuAberto" :size="27" />
 
@@ -162,6 +315,17 @@ onUnmounted(() => {
         >
           {{ link.nome }}
         </a>
+
+        <!-- Logout adicional no menu mobile -->
+        <button
+          type="button"
+          class="logout-mobile"
+          @click="sairDaConta"
+        >
+          <LogOut :size="18" />
+
+          Sair da conta
+        </button>
       </div>
     </nav>
   </header>
@@ -275,16 +439,25 @@ onUnmounted(() => {
 
 /* Perfil */
 
+.perfil-wrapper {
+  position: relative;
+}
+
 .perfil {
   display: flex;
   align-items: center;
   gap: 10px;
 
+  background: transparent;
+  border: none;
   border-left: 1px solid #ffffff25;
-  padding-left: 24px;
+  padding: 0 0 0 24px;
 
   color: white;
   text-decoration: none;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .perfil-icon {
@@ -328,6 +501,136 @@ onUnmounted(() => {
 .perfil-seta {
   color: #bce36d;
   margin-left: 4px;
+  transition: transform 0.2s;
+}
+
+.perfil-seta.girada {
+  transform: rotate(180deg);
+}
+
+/* Menu suspenso do perfil */
+
+.perfil-dropdown {
+  position: absolute;
+  top: calc(100% + 16px);
+  right: 0;
+
+  width: 235px;
+  padding: 8px;
+
+  background: white;
+  border: 1px solid #e3eedc;
+  border-radius: 12px;
+
+  box-shadow: 0 8px 30px #00000020;
+  z-index: 1100;
+}
+
+/* Identificação do usuário */
+
+.dropdown-usuario {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px;
+}
+
+.dropdown-avatar {
+  width: 42px;
+  height: 42px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  background: #e3eedc;
+  color: #218653;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dropdown-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dropdown-info strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: #123d2b;
+  overflow-wrap: anywhere;
+}
+
+.dropdown-info span {
+  font-size: 11px;
+  color: #75867a;
+}
+
+/* Divisores */
+
+.dropdown-divisor {
+  height: 1px;
+  background: #edf2e9;
+  margin: 5px 0;
+}
+
+/* Opções do perfil */
+
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  width: 100%;
+  padding: 12px;
+
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  box-sizing: border-box;
+
+  color: #123d2b;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  text-decoration: none;
+
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.dropdown-item:hover {
+  background: #edf5e7;
+  color: #218653;
+}
+
+/* Botão sair */
+
+.dropdown-item.sair {
+  color: #dc2626;
+}
+
+.dropdown-item.sair:hover {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+/* Animação do menu suspenso */
+
+.dropdown-enter-active,
+.dropdown-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.dropdown-enter-from,
+.dropdown-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
 }
 
 /* Navegação */
@@ -351,6 +654,7 @@ onUnmounted(() => {
 
 .nav-link {
   position: relative;
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -409,6 +713,10 @@ onUnmounted(() => {
   color: white;
 
   cursor: pointer;
+}
+
+.logout-mobile {
+  display: none;
 }
 
 /* Responsividade */
@@ -482,6 +790,29 @@ onUnmounted(() => {
     background: #e3eedc;
     border-radius: 6px;
   }
+
+  .logout-mobile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    padding: 15px 12px;
+    margin-top: 8px;
+
+    background: #fef2f2;
+    color: #dc2626;
+
+    border: none;
+    border-radius: 6px;
+
+    font-size: 14px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .logout-mobile:hover {
+    background: #fee2e2;
+  }
 }
 
 @media (max-width: 500px) {
@@ -504,7 +835,7 @@ onUnmounted(() => {
   }
 
   .header-acoes {
-    gap: 10px;
+    gap: 8px;
   }
 
   .saldo-header {
@@ -525,7 +856,37 @@ onUnmounted(() => {
   }
 
   .perfil {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .perfil-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .perfil-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .perfil-dropdown {
+    width: 220px;
+    right: -35px;
+  }
+}
+
+@media (max-width: 380px) {
+  .perfil-wrapper {
     display: none;
+  }
+
+  .logo-texto {
+    font-size: 21px;
+  }
+
+  .header-acoes {
+    gap: 6px;
   }
 }
 </style>
