@@ -1,5 +1,6 @@
-
 <script setup>
+import { ref, onMounted } from 'vue'
+
 import {
   Ticket,
   Store,
@@ -7,39 +8,95 @@ import {
   Info
 } from 'lucide-vue-next'
 
-import { recompensas } from '../data/recompensas.js'
+import {
+  recompensas,
+  carregarRecompensas
+} from '../data/recompensas.js'
 
+defineOptions({
+  name: 'EcoRecompensas'
+})
 // Recebe o saldo do componente principal
 const props = defineProps({
   saldo: {
     type: Number,
     required: true
+  },
+
+  resgatando: {
+    type: Boolean,
+    default: false
   }
 })
 
-// Envia o evento de resgate ao App.vue
+// Envia o evento de resgate ao HomeView
 const emit = defineEmits(['resgatar'])
 
+// Estados do componente
+const carregando = ref(true)
+const erro = ref('')
+
+// Formata valores monetários
+function formatarValor(valor) {
+  return Number(valor).toLocaleString(
+    'pt-BR',
+    {
+      style: 'currency',
+      currency: 'BRL'
+    }
+  )
+}
+
+// Carrega as recompensas do banco
+async function carregarDados() {
+  carregando.value = true
+  erro.value = ''
+
+  try {
+    await carregarRecompensas()
+  } catch (error) {
+    erro.value = error.message
+
+    console.error(
+      'Erro ao carregar recompensas:',
+      error
+    )
+  } finally {
+    carregando.value = false
+  }
+}
+
+// Solicita o resgate da recompensa
 function resgatar(recompensa) {
-  if (props.saldo < recompensa.pontos) {
+  if (
+    props.resgatando ||
+    carregando.value ||
+    props.saldo < recompensa.pontos
+  ) {
     return
   }
 
   const confirmou = window.confirm(
-    `Deseja trocar ${recompensa.pontos} EcoPoints ` +
-    `por um vale de R$ ${recompensa.valor},00?`
+    `Deseja trocar ${recompensa.pontos.toLocaleString('pt-BR')} EcoPoints ` +
+    `por um vale de ${formatarValor(recompensa.valor)}?`
   )
 
   if (confirmou) {
     emit('resgatar', recompensa)
   }
 }
+
+// Carrega o catálogo ao abrir a página
+onMounted(() => {
+  carregarDados()
+})
 </script>
 
 <template>
   <section id="recompensas" class="recompensas">
 
     <!-- Título da seção -->
+
     <div class="secao-topo">
 
       <div>
@@ -66,6 +123,7 @@ function resgatar(recompensa) {
     </div>
 
     <!-- Supermercado parceiro -->
+
     <div class="parceiro">
 
       <div class="parceiro-icone">
@@ -82,8 +140,49 @@ function resgatar(recompensa) {
 
     </div>
 
-    <!-- Catálogo -->
-    <div class="catalogo">
+    <!-- Carregamento -->
+
+    <div
+      v-if="carregando"
+      class="status-carregando"
+    >
+      <div class="spinner"></div>
+
+      Carregando recompensas disponíveis...
+    </div>
+
+    <!-- Mensagem de erro -->
+
+    <div
+      v-else-if="erro"
+      class="status-erro"
+      role="alert"
+    >
+      <p>{{ erro }}</p>
+
+      <button
+        type="button"
+        @click="carregarDados"
+      >
+        Tentar novamente
+      </button>
+    </div>
+
+    <!-- Catálogo vazio -->
+
+    <div
+      v-else-if="recompensas.length === 0"
+      class="status-vazio"
+    >
+      Nenhuma recompensa disponível no momento.
+    </div>
+
+    <!-- Catálogo de recompensas -->
+
+    <div
+      v-else
+      class="catalogo"
+    >
 
       <article
         v-for="recompensa in recompensas"
@@ -95,6 +194,7 @@ function resgatar(recompensa) {
 
           <div class="vale-etiqueta">
             <Gift :size="14" />
+
             Recompensa EcoPoint
           </div>
 
@@ -103,17 +203,19 @@ function resgatar(recompensa) {
           <span>VALE-DESCONTO</span>
 
           <strong>
-            R$ {{ recompensa.valor }}
+            {{ formatarValor(recompensa.valor) }}
           </strong>
 
-          <small>Economize reciclando</small>
+          <small>
+            Economize reciclando
+          </small>
 
         </div>
 
         <div class="card-conteudo">
 
           <h3>
-            Vale de R$ {{ recompensa.valor }},00
+            Vale de {{ formatarValor(recompensa.valor) }}
           </h3>
 
           <p>{{ recompensa.parceiro }}</p>
@@ -129,13 +231,18 @@ function resgatar(recompensa) {
 
           <button
             type="button"
-            :disabled="saldo < recompensa.pontos"
+            :disabled="
+              resgatando ||
+              saldo < recompensa.pontos
+            "
             @click="resgatar(recompensa)"
           >
             {{
-              saldo >= recompensa.pontos
-                ? 'Resgatar recompensa'
-                : 'Saldo insuficiente'
+              resgatando
+                ? 'Processando...'
+                : saldo >= recompensa.pontos
+                  ? 'Resgatar recompensa'
+                  : 'Saldo insuficiente'
             }}
           </button>
 
@@ -303,8 +410,9 @@ h2 {
 }
 
 .vale strong {
-  font-size: 48px;
+  font-size: 38px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .vale small {
@@ -344,7 +452,7 @@ h2 {
   margin-top: 6px;
 }
 
-button {
+.card-conteudo button {
   background: var(--verde-floresta);
   border: none;
   color: white;
@@ -353,14 +461,15 @@ button {
   margin-top: 22px;
   font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
   transition: 0.2s;
 }
 
-button:hover:not(:disabled) {
+.card-conteudo button:hover:not(:disabled) {
   background: var(--verde-principal);
 }
 
-button:disabled {
+.card-conteudo button:disabled {
   background: #e8ede6;
   color: #788279;
   cursor: not-allowed;
@@ -373,6 +482,61 @@ button:disabled {
   margin-top: 24px;
   color: #627267;
   font-size: 13px;
+}
+
+/* Estados de carregamento */
+
+.status-carregando,
+.status-vazio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 30px;
+  background: white;
+  border: 1px solid #dfe8db;
+  border-radius: 12px;
+  color: #627267;
+  font-size: 14px;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid #dfe8db;
+  border-top-color: var(--verde-principal);
+  border-radius: 50%;
+  animation: girar 0.8s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Mensagem de erro */
+
+.status-erro {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  padding: 20px;
+  color: #b91c1c;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.status-erro button {
+  background: #b91c1c;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
 }
 
 /* Responsividade */

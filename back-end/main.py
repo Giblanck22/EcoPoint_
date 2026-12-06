@@ -7,13 +7,31 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from database import engine, Base, get_db
 from seguranca import gerar_hash, verificar_senha, criar_token, ler_token
 import models
 
 app = FastAPI()
+
+
+def bloquear_escrita(db: Session):
+    # SQLite: serializa as operações de escrita antes das leituras críticas.
+    # A sessão de autenticação pode já ter iniciado uma transação lógica.
+    try:
+        db.rollback()
+        db.execute(text("BEGIN IMMEDIATE"))
+    except OperationalError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Banco ocupado. Tente novamente.") from exc
+
+
+def usuario_comum(usuario: models.Usuario):
+    if usuario.tipo != "usuario":
+        raise HTTPException(status_code=403, detail="Acesso exclusivo do usuário.")
+
 
 origens_permitidas = [
     origem.strip()
@@ -54,6 +72,7 @@ class CadastroEntrada(BaseModel):
 
 @app.post("/auth/cadastro", status_code=201)
 def cadastrar(dados: CadastroEntrada, db: Session = Depends(get_db)):
+    bloquear_escrita(db)
     nome = dados.nome.strip()
     email = dados.email.strip().lower()
 
@@ -63,6 +82,8 @@ def cadastrar(dados: CadastroEntrada, db: Session = Depends(get_db)):
     if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", email):
         raise HTTPException(status_code=400, detail="Informe um e-mail válido.")
 
+    if len(dados.senha.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="A senha deve ter no máximo 72 bytes.")
     if len(dados.senha) < 6:
         raise HTTPException(status_code=400, detail="A senha deve possuir pelo menos 6 caracteres.")
 
@@ -98,13 +119,15 @@ def login(dados: LoginEntrada, db: Session = Depends(get_db)):
     }
 
 
-bearer = HTTPBearer()
+bearer = HTTPBearer(auto_error=False)
 
 
 def usuario_logado(
-    credenciais: HTTPAuthorizationCredentials = Depends(bearer),
+    credenciais: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ):
+    if credenciais is None:
+        raise HTTPException(status_code=401, detail="Faça login novamente.")
     usuario_id = ler_token(credenciais.credentials)
     usuario = db.get(models.Usuario, usuario_id) if usuario_id else None
 
@@ -176,32 +199,7 @@ def registrar_entrega(
     usuario: models.Usuario = Depends(usuario_logado),
     db: Session = Depends(get_db),
 ):
-    if dados.peso <= 0:
-        raise HTTPException(status_code=400, detail="Informe um peso maior que zero.")
-
-    material = db.get(models.Material, dados.material_id)
-    if not material:
-        raise HTTPException(status_code=404, detail="Material não encontrado.")
-
-    # Regra: pontos = peso (kg) x pontos por kg do material
-    pontos = math.floor(dados.peso * material.pontos)
-    nome = material.nome.lower()
-    peso_texto = f"{dados.peso:g}".replace(".", ",")
-
-    mov = models.Movimentacao(
-        usuario_id=usuario.id,
-        tipo="entrada",
-        titulo=f"Entrega de {nome}",
-        descricao=f"{peso_texto} kg de {nome}",
-        pontos=pontos,
-        material=material.nome,
-        peso=dados.peso,
-    )
-    db.add(mov)
-    db.commit()
-    db.refresh(mov)
-
-    return {"movimentacao": formatar_movimentacao(mov), "saldo": calcular_saldo(db, usuario.id)}
+    raise HTTPException(status_code=403, detail="Entregas devem ser registradas e confirmadas pela cooperativa.")
 
 
 class ResgateEntrada(BaseModel):
@@ -214,11 +212,15 @@ def resgatar_recompensa(
     usuario: models.Usuario = Depends(usuario_logado),
     db: Session = Depends(get_db),
 ):
+    bloquear_escrita(db)
+    usuario_comum(usuario)
     recompensa = db.get(models.Recompensa, dados.recompensa_id)
     if not recompensa:
         raise HTTPException(status_code=404, detail="Recompensa não encontrada.")
 
     # Regra: não pode gastar mais pontos do que tem
+    if recompensa.pontos <= 0:
+        raise HTTPException(status_code=400, detail="Recompensa inválida.")
     if calcular_saldo(db, usuario.id) < recompensa.pontos:
         raise HTTPException(status_code=400, detail="Saldo insuficiente.")
 
@@ -265,18 +267,18 @@ def formatar_entrega_cooperativa(entrega: models.EntregaCooperativa, db: Session
 class EntregaCooperativaEntrada(BaseModel):
     cooperado_email: str
     material_id: int
-    peso: float = Field(gt=0)
+    peso: float = Field(gt=0, allow_inf_nan=False, le=1000000)
     data: str
     observacoes: str = ""
 
 
 class ConfirmarPesoEntrada(BaseModel):
-    peso_confirmado: float = Field(gt=0)
+    peso_confirmado: float = Field(gt=0, allow_inf_nan=False, le=1000000)
 
 
 class MaterialCooperativaEntrada(BaseModel):
     nome: str = Field(min_length=2, max_length=80)
-    pontos: int | None = Field(default=None, ge=0)
+    pontos: int | None = Field(default=None, ge=0, le=1000000)
 
 
 @app.get("/cooperativa/entregas")
@@ -299,6 +301,7 @@ def cadastrar_entrega_cooperativa(
     cooperativa: models.Usuario = Depends(cooperativa_logada),
     db: Session = Depends(get_db),
 ):
+    bloquear_escrita(db)
     email = dados.cooperado_email.strip().lower()
     usuario = db.query(models.Usuario).filter(models.Usuario.email == email).first()
     if not usuario or usuario.tipo != "usuario":
@@ -329,6 +332,7 @@ def confirmar_entrega_cooperativa(
     cooperativa: models.Usuario = Depends(cooperativa_logada),
     db: Session = Depends(get_db),
 ):
+    bloquear_escrita(db)
     entrega = (
         db.query(models.EntregaCooperativa)
         .filter(models.EntregaCooperativa.id == entrega_id,
@@ -337,7 +341,7 @@ def confirmar_entrega_cooperativa(
     )
     if not entrega:
         raise HTTPException(status_code=404, detail="Entrega não encontrada.")
-    if entrega.status == "Confirmada":
+    if entrega.status != "Pendente":
         raise HTTPException(status_code=409, detail="Esta entrega já foi confirmada.")
 
     material = db.get(models.Material, entrega.material_id)
@@ -372,7 +376,10 @@ def cadastrar_material_cooperativa(
     cooperativa: models.Usuario = Depends(cooperativa_logada),
     db: Session = Depends(get_db),
 ):
+    bloquear_escrita(db)
     nome = dados.nome.strip()
+    if len(nome) < 2:
+        raise HTTPException(status_code=400, detail="Informe um nome válido.")
     existente = db.query(models.Material).filter(func.lower(models.Material.nome) == nome.lower()).first()
     if existente:
         raise HTTPException(status_code=409, detail="Esse material já está cadastrado.")
@@ -389,10 +396,13 @@ def editar_material_cooperativa(
     cooperativa: models.Usuario = Depends(cooperativa_logada),
     db: Session = Depends(get_db),
 ):
+    bloquear_escrita(db)
     material = db.get(models.Material, material_id)
     if not material:
         raise HTTPException(status_code=404, detail="Material não encontrado.")
     nome = dados.nome.strip()
+    if len(nome) < 2:
+        raise HTTPException(status_code=400, detail="Informe um nome válido.")
     existente = db.query(models.Material).filter(
         func.lower(models.Material.nome) == nome.lower(), models.Material.id != material_id
     ).first()
@@ -412,6 +422,7 @@ def excluir_material_cooperativa(
     cooperativa: models.Usuario = Depends(cooperativa_logada),
     db: Session = Depends(get_db),
 ):
+    bloquear_escrita(db)
     material = db.get(models.Material, material_id)
     if not material:
         raise HTTPException(status_code=404, detail="Material não encontrado.")

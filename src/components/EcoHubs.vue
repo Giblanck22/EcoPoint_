@@ -1,4 +1,3 @@
-
 <script setup>
 import {
   ref,
@@ -20,21 +19,33 @@ import {
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-import { ecohubs } from '../data/ecohubs.js'
+import { ecohubs, carregarEcoHubs } from '../data/ecohubs.js'
 
 // Pesquisa e filtros
 const busca = ref('')
 const material = ref('Todos')
 
 // Categorias de materiais
-const categorias = [
+const categorias = computed(() => [
   'Todos',
-  'Papel',
-  'Vidro',
-  'Plástico',
-  'Metais',
-  'Alumínio'
-]
+  ...new Set(ecohubs.flatMap(hub => hub.materiais))
+])
+
+const carregando = ref(true)
+const erro = ref('')
+
+async function carregarDados() {
+  carregando.value = true
+  erro.value = ''
+  try {
+    await carregarEcoHubs()
+    if (!categorias.value.includes(material.value)) material.value = 'Todos'
+  } catch (error) {
+    erro.value = error.message
+  } finally {
+    carregando.value = false
+  }
+}
 
 // Configurações do mapa
 const mapaElemento = ref(null)
@@ -262,6 +273,7 @@ onMounted(() => {
   camadaMarcadores = L.layerGroup().addTo(mapa)
 
   atualizarMarcadores()
+  carregarDados()
 })
 
 // Atualiza os marcadores ao pesquisar
@@ -334,8 +346,7 @@ onUnmounted(() => {
 
       <MapPin :size="17" />
 
-      {{ ecohubsFiltrados.length }}
-      pontos encontrados
+      {{ carregando ? 'Carregando EcoHubs...' : erro ? 'Falha ao consultar EcoHubs' : `${ecohubsFiltrados.length} pontos encontrados` }}
 
     </div>
 
@@ -453,9 +464,18 @@ onUnmounted(() => {
 
         </article>
 
+        <div v-if="carregando" class="sem-resultados" role="status">
+          <p>Carregando pontos de coleta...</p>
+        </div>
+        <div v-else-if="erro" class="sem-resultados" role="alert">
+          <h3>Não foi possível carregar os EcoHubs</h3>
+          <p>{{ erro }}</p>
+          <button @click="carregarDados">Tentar novamente</button>
+        </div>
+
         <!-- Pesquisa sem resultados -->
         <div
-          v-if="ecohubsFiltrados.length === 0"
+          v-if="!carregando && !erro && ecohubsFiltrados.length === 0"
           class="sem-resultados"
         >
 

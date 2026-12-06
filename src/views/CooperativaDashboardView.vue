@@ -1,7 +1,5 @@
-
-
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Recycle, LayoutDashboard, PackagePlus, Scale,
@@ -11,6 +9,9 @@ import {
 import ConfirmarPeso from '../components/ConfirmarPeso.vue'
 import HistoricoEntregas from '../components/HistoricoEntregas.vue'
 import GerenciarMateriais from '../components/GerenciarMateriais.vue'
+
+import { logout, usuarioAtual } from '../services/auth.js'
+import { listarEntregasCooperativa, listarMateriaisCooperativa, cadastrarEntregaCooperativa } from '../services/cooperativa.js'
 
 const router = useRouter()
 
@@ -24,131 +25,55 @@ const menu = [
   { id: 'materiais', nome: 'Materiais', icon: Boxes }
 ]
 
-const materiaisPadrao = [
-  'Papel',
-  'Papelão',
-  'Plástico',
-  'Vidro',
-  'Metal',
-  'Alumínio',
-  'Óleo de cozinha',
-  'Eletrônicos'
-]
-
-function carregarMateriais() {
-  try {
-    const salvos = localStorage.getItem('ecopoint_materiais')
-
-    if (salvos) {
-      return JSON.parse(salvos)
-    }
-
-    return materiaisPadrao.map((nome, index) => ({
-      id: index + 1,
-      nome
-    }))
-  } catch {
-    return materiaisPadrao.map((nome, index) => ({
-      id: index + 1,
-      nome
-    }))
-  }
+const materiais = ref([])
+const entregas = ref([])
+const carregando = ref(false)
+const cadastrando = ref(false)
+const erro = ref('')
+const nomeCooperativa = computed(() => usuarioAtual.value?.nome || 'Cooperativa')
+const materiaisDisponiveis = computed(() => materiais.value)
+function formularioInicial() {
+  const hoje = new Date()
+  const data = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}-${String(hoje.getDate()).padStart(2,'0')}`
+  return { cooperado_email: '', material_id: '', peso: '', data, observacoes: '' }
 }
-
-const materiais = ref(carregarMateriais())
-
-const materiaisDisponiveis = computed(() =>
-  materiais.value.map(material => material.nome)
-)
-
-const novaEntrega = ref({
-  cooperado: '',
-  material: '',
-  peso: '',
-  data: new Date().toISOString().slice(0, 10),
-  observacoes: ''
-})
-
-function carregarEntregas() {
+const novaEntrega = ref(formularioInicial())
+const totalPeso = computed(() => entregas.value.reduce((total, e) => total + Number(e.peso_confirmado ?? e.peso ?? 0), 0))
+const entregasPendentes = computed(() => entregas.value.filter(e => e.status === 'Pendente').length)
+async function atualizarDados() {
+  carregando.value = true
+  erro.value = ''
   try {
-    return JSON.parse(localStorage.getItem('ecopoint_entregas') || '[]')
-  } catch {
-    return []
-  }
+    const [lista, catalogo] = await Promise.all([listarEntregasCooperativa(), listarMateriaisCooperativa()])
+    entregas.value = lista
+    materiais.value = catalogo
+  } catch (error) { erro.value = error.message }
+  finally { carregando.value = false }
 }
-
-const entregas = ref(carregarEntregas())
-
-watch(
-  entregas,
-  (valor) => {
-    localStorage.setItem('ecopoint_entregas', JSON.stringify(valor))
-  },
-  { deep: true }
-)
-
-const totalPeso = computed(() =>
-  entregas.value.reduce(
-    (total, entrega) =>
-      total + Number(entrega.pesoConfirmado ?? entrega.peso ?? 0),
-    0
-  )
-)
-
-const entregasPendentes = computed(() =>
-  entregas.value.filter(entrega => entrega.status === 'Pendente').length
-)
-
-function cadastrarEntrega() {
-  const peso = Number(novaEntrega.value.peso)
-
-  if (
-    !novaEntrega.value.cooperado.trim() ||
-    !novaEntrega.value.material ||
-    !peso ||
-    peso <= 0 ||
-    !novaEntrega.value.data
-  ) {
+async function cadastrarEntrega() {
+  if (cadastrando.value) return
+  const dados = novaEntrega.value
+  const peso = Number(dados.peso)
+  const material_id = Number(dados.material_id)
+  if (!dados.cooperado_email.trim() || !Number.isInteger(material_id) || material_id <= 0 || !Number.isFinite(peso) || peso <= 0 || !dados.data) {
     alert('Preencha corretamente os campos obrigatórios.')
     return
   }
-
-  entregas.value.unshift({
-    id: Date.now(),
-    cooperado: novaEntrega.value.cooperado.trim(),
-    material: novaEntrega.value.material,
-    peso,
-    data: novaEntrega.value.data,
-    observacoes: novaEntrega.value.observacoes.trim(),
-    status: 'Pendente'
-  })
-
-  novaEntrega.value = {
-    cooperado: '',
-    material: '',
-    peso: '',
-    data: new Date().toISOString().slice(0, 10),
-    observacoes: ''
-  }
-
-  alert('Entrega cadastrada com sucesso!')
+  cadastrando.value = true
+  try {
+    await cadastrarEntregaCooperativa({ cooperado_email: dados.cooperado_email.trim().toLowerCase(), material_id, peso, data: dados.data, observacoes: dados.observacoes.trim() })
+    novaEntrega.value = formularioInicial()
+    await atualizarDados()
+    alert('Entrega cadastrada com sucesso! Confirme a pesagem para creditar os EcoPoints.')
+    menuAtivo.value = 'peso'
+  } catch (error) { alert(error.message) }
+  finally { cadastrando.value = false }
 }
-
-function sair() {
-  localStorage.removeItem('ecopoint_cooperativa')
-  router.push('/cooperativa')
-}
-
-function formatarData(data) {
-  if (!data) return '-'
-  return data.split('-').reverse().join('/')
-}
-
-function atualizarDados() {
-  entregas.value = carregarEntregas()
-  materiais.value = carregarMateriais()
-}
+function sair() { logout(); router.replace('/cooperativa') }
+function formatarData(data) { return data ? data.split('-').reverse().join('/') : '-' }
+onMounted(atualizarDados)
 </script>
+
 
 <template>
   <div class="admin">
@@ -184,9 +109,11 @@ function atualizarDados() {
 
         <div class="profile">
           <div class="avatar">C</div>
-          <span>Cooperativa</span>
+          <span>{{ nomeCooperativa }}</span>
         </div>
       </header>
+      <p v-if="carregando">Carregando dados...</p>
+      <div v-if="erro" role="alert">{{ erro }} <button @click="atualizarDados">Tentar novamente</button></div>
 
       <!-- DASHBOARD -->
       <section v-if="menuAtivo === 'dashboard'">
@@ -253,7 +180,7 @@ function atualizarDados() {
                   <td>{{ entrega.cooperado }}</td>
                   <td>{{ entrega.material }}</td>
                   <td>
-                    {{ Number(entrega.pesoConfirmado ?? entrega.peso).toFixed(2) }} kg
+                    {{ Number(entrega.peso_confirmado ?? entrega.peso).toFixed(2) }} kg
                   </td>
                   <td>
                     <span :class="entrega.status === 'Confirmada' ? 'status-confirmada' : 'status-pendente'">
@@ -279,24 +206,25 @@ function atualizarDados() {
 
           <div class="form-grid">
             <div class="form-group">
-              <label>Nome do cooperado *</label>
+              <label>E-mail do cooperado *</label>
               <input
-                v-model="novaEntrega.cooperado"
-                placeholder="Nome completo"
+                v-model="novaEntrega.cooperado_email"
+                type="email"
+                placeholder="E-mail cadastrado no EcoPoint"
                 required
               />
             </div>
 
             <div class="form-group">
               <label>Material recebido *</label>
-              <select v-model="novaEntrega.material" required>
+              <select v-model="novaEntrega.material_id" required>
                 <option value="" disabled>Selecione o material</option>
                 <option
                   v-for="material in materiaisDisponiveis"
-                  :key="material"
-                  :value="material"
+                  :key="material.id"
+                  :value="material.id"
                 >
-                  {{ material }}
+                  {{ material.nome }} — {{ material.pontos }} pts/kg
                 </option>
               </select>
             </div>
@@ -328,7 +256,7 @@ function atualizarDados() {
             </div>
           </div>
 
-          <button type="submit" class="btn-salvar">
+          <button type="submit" class="btn-salvar" :disabled="cadastrando">
             + Cadastrar entrega
           </button>
         </form>
@@ -362,7 +290,7 @@ function atualizarDados() {
                   <td>{{ entrega.cooperado }}</td>
                   <td>{{ entrega.material }}</td>
                   <td>
-                    {{ Number(entrega.pesoConfirmado ?? entrega.peso).toFixed(2) }} kg
+                    {{ Number(entrega.peso_confirmado ?? entrega.peso).toFixed(2) }} kg
                   </td>
                   <td>{{ formatarData(entrega.data) }}</td>
                   <td>
@@ -379,7 +307,7 @@ function atualizarDados() {
 
       <!-- CONFIRMAÇÃO DE PESO -->
       <section v-else-if="menuAtivo === 'peso'">
-        <ConfirmarPeso />
+        <ConfirmarPeso @atualizado="atualizarDados" />
       </section>
 
       <!-- HISTÓRICO DE ENTREGAS -->
@@ -389,7 +317,7 @@ function atualizarDados() {
 
       <!-- GERENCIAMENTO DE MATERIAIS -->
       <section v-else-if="menuAtivo === 'materiais'">
-        <GerenciarMateriais />
+        <GerenciarMateriais @atualizado="atualizarDados" />
       </section>
     </main>
   </div>

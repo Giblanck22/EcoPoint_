@@ -1,10 +1,9 @@
-
 <script setup>
 import { ref } from 'vue'
 
 import {
   useRouter,
-  RouterLink
+  RouterLink,
 } from 'vue-router'
 
 import {
@@ -16,7 +15,8 @@ import {
   ArrowRight,
   Leaf,
   Gift,
-  CheckCircle
+  CheckCircle,
+  LoaderCircle,
 } from 'lucide-vue-next'
 
 import { login } from '../services/auth.js'
@@ -27,16 +27,22 @@ const email = ref('')
 const senha = ref('')
 const mostrarSenha = ref(false)
 const erro = ref('')
+const carregando = ref(false)
 
-function entrar() {
+async function entrar() {
+  if (carregando.value) return
+
   erro.value = ''
+  carregando.value = true
 
   try {
-    login(email.value, senha.value)
+    await login(email.value, senha.value)
 
-    router.push('/inicio')
+    await router.replace('/inicio')
   } catch (error) {
     erro.value = error.message
+  } finally {
+    carregando.value = false
   }
 }
 
@@ -49,17 +55,13 @@ function preencherDemo() {
 
 <template>
   <main class="auth-page">
-
-    <!-- Painel esquerdo -->
     <section class="auth-painel">
-
       <div class="auth-logo">
         <Recycle :size="38" />
         <span>Eco<strong>Point</strong></span>
       </div>
 
       <div class="auth-apresentacao">
-
         <div class="auth-ilustracao">
           <Recycle :size="115" :stroke-width="1.5" />
         </div>
@@ -79,7 +81,6 @@ function preencherDemo() {
         </p>
 
         <div class="auth-beneficios">
-
           <div>
             <Leaf :size="22" />
             Recicle de forma consciente
@@ -94,20 +95,14 @@ function preencherDemo() {
             <Gift :size="22" />
             Resgate descontos
           </div>
-
         </div>
-
       </div>
 
       <small>EcoPoint — Projeto acadêmico</small>
-
     </section>
 
-    <!-- Formulário -->
     <section class="auth-area">
-
       <div class="auth-form-container">
-
         <div class="auth-icone">
           <LockKeyhole :size="27" />
         </div>
@@ -126,11 +121,9 @@ function preencherDemo() {
           class="auth-form"
           @submit.prevent="entrar"
         >
-
           <label for="email">E-mail</label>
 
           <div class="auth-campo">
-
             <Mail :size="19" />
 
             <input
@@ -139,15 +132,14 @@ function preencherDemo() {
               type="email"
               placeholder="seu@email.com"
               autocomplete="email"
+              :disabled="carregando"
               required
             />
-
           </div>
 
           <label for="senha">Senha</label>
 
           <div class="auth-campo">
-
             <LockKeyhole :size="19" />
 
             <input
@@ -156,30 +148,23 @@ function preencherDemo() {
               :type="mostrarSenha ? 'text' : 'password'"
               placeholder="Digite sua senha"
               autocomplete="current-password"
+              :disabled="carregando"
               required
             />
 
             <button
               type="button"
               class="auth-eye"
-              :aria-label="mostrarSenha
-                ? 'Ocultar senha'
-                : 'Mostrar senha'"
+              :aria-label="
+                mostrarSenha
+                  ? 'Ocultar senha'
+                  : 'Mostrar senha'
+              "
               @click="mostrarSenha = !mostrarSenha"
             >
-
-              <EyeOff
-                v-if="mostrarSenha"
-                :size="20"
-              />
-
-              <Eye
-                v-else
-                :size="20"
-              />
-
+              <EyeOff v-if="mostrarSenha" :size="20" />
+              <Eye v-else :size="20" />
             </button>
-
           </div>
 
           <div
@@ -193,25 +178,33 @@ function preencherDemo() {
           <button
             type="submit"
             class="auth-botao"
+            :disabled="carregando"
           >
-            Entrar na minha conta
-            <ArrowRight :size="19" />
-          </button>
+            {{
+              carregando
+                ? 'Entrando...'
+                : 'Entrar na minha conta'
+            }}
 
+            <LoaderCircle
+              v-if="carregando"
+              :size="19"
+              class="carregando"
+            />
+
+            <ArrowRight v-else :size="19" />
+          </button>
         </form>
 
         <div class="auth-redirecionar">
-
           Não tem uma conta?
 
           <RouterLink to="/cadastro">
             Cadastre-se
           </RouterLink>
-
         </div>
 
         <div class="auth-demo">
-
           <strong>Conheça o EcoPoint</strong>
 
           <p>
@@ -221,18 +214,40 @@ function preencherDemo() {
 
           <button
             type="button"
+            :disabled="carregando"
             @click="preencherDemo"
           >
             Preencher acesso de demonstração
           </button>
-
         </div>
 
+        <div class="auth-redirecionar">
+          É uma cooperativa?
+
+          <RouterLink to="/cooperativa">
+            Acesse o painel
+          </RouterLink>
+        </div>
       </div>
-
     </section>
-
   </main>
 </template>
 
 <style src="../assets/auth.css"></style>
+
+<style scoped>
+.auth-botao:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.carregando {
+  animation: girar 1s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>

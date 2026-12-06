@@ -1,43 +1,89 @@
-
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { Scale, CheckCircle, Recycle } from 'lucide-vue-next'
+
+import {
+  listarEntregasCooperativa,
+  confirmarEntregaCooperativa
+} from '../services/cooperativa.js'
+
+const emit = defineEmits(['atualizado'])
 
 const entregas = ref([])
 const pesos = ref({})
+const carregando = ref(true)
+const confirmando = ref(null)
+const erro = ref('')
 
-function carregarEntregas() {
+const pendentes = computed(() =>
+  entregas.value.filter(e => e.status === 'Pendente')
+)
+
+const confirmadas = computed(() =>
+  entregas.value.filter(e => e.status === 'Confirmada')
+)
+
+async function carregarEntregas() {
+  carregando.value = true
+  erro.value = ''
+
   try {
-    entregas.value = JSON.parse(
-      localStorage.getItem('ecopoint_entregas') || '[]'
-    )
-  } catch {
-    entregas.value = []
+    entregas.value = await listarEntregasCooperativa()
+  } catch (error) {
+    erro.value = error.message
+  } finally {
+    carregando.value = false
   }
 }
 
-function confirmarPeso(entrega) {
+async function confirmarPeso(entrega) {
+  if (confirmando.value !== null) return
+
   const peso = Number(pesos.value[entrega.id])
 
-  if (!peso || peso <= 0) {
+  if (!Number.isFinite(peso) || peso <= 0) {
     alert('Informe um peso válido.')
     return
   }
 
-  const index = entregas.value.findIndex(item => item.id === entrega.id)
+  if (!window.confirm(
+    `Confirmar ${peso} kg de ${entrega.material}?`
+  )) return
 
-  if (index === -1) return
+  confirmando.value = entrega.id
 
-  entregas.value[index].pesoConfirmado = peso
-  entregas.value[index].status = 'Confirmada'
+  try {
+    const resultado = await confirmarEntregaCooperativa(
+      entrega.id,
+      peso
+    )
 
-  localStorage.setItem(
-    'ecopoint_entregas',
-    JSON.stringify(entregas.value)
-  )
+    entregas.value = entregas.value.map(item =>
+      item.id === entrega.id
+        ? resultado.entrega
+        : item
+    )
 
-  alert('Peso confirmado com sucesso!')
-  carregarEntregas()
+    delete pesos.value[entrega.id]
+
+    emit('atualizado')
+
+    alert(
+      `Peso confirmado com sucesso!\n` +
+      `${resultado.pontos_creditados} EcoPoints creditados.\n` +
+      `Novo saldo do cooperado: ${resultado.saldo} pontos.`
+    )
+  } catch (error) {
+    alert(error.message)
+  } finally {
+    confirmando.value = null
+  }
+}
+
+function formatarData(data) {
+  return data
+    ? data.split('-').reverse().join('/')
+    : '-'
 }
 
 onMounted(carregarEntregas)
@@ -56,66 +102,108 @@ onMounted(carregarEntregas)
     <div class="resumo">
       <div>
         <span>Entregas pendentes</span>
-        <strong>{{ entregas.filter(e => e.status === 'Pendente').length }}</strong>
+        <strong>{{ pendentes.length }}</strong>
       </div>
+
       <div>
         <span>Entregas confirmadas</span>
-        <strong>{{ entregas.filter(e => e.status === 'Confirmada').length }}</strong>
+        <strong>{{ confirmadas.length }}</strong>
       </div>
     </div>
 
-    <div v-if="entregas.filter(e => e.status === 'Pendente').length === 0" class="vazio">
-      <CheckCircle />
-      <strong>Nenhuma entrega pendente</strong>
-      <p>As entregas aguardando confirmação aparecerão aqui.</p>
+    <div v-if="carregando" class="vazio">
+      Carregando entregas...
     </div>
 
-    <div
-      v-for="entrega in entregas.filter(e => e.status === 'Pendente')"
-      :key="entrega.id"
-      class="entrega-card"
-    >
-      <div class="entrega-info">
-        <div class="icone"><Recycle /></div>
-        <div>
-          <strong>{{ entrega.cooperado }}</strong>
-          <p>{{ entrega.material }} · {{ entrega.data.split('-').reverse().join('/') }}</p>
-          <small>Peso informado: {{ Number(entrega.peso).toFixed(2) }} kg</small>
-        </div>
+    <div v-else-if="erro" class="vazio">
+      <p>{{ erro }}</p>
+      <button @click="carregarEntregas">
+        Tentar novamente
+      </button>
+    </div>
+
+    <template v-else>
+      <div v-if="pendentes.length === 0" class="vazio">
+        <CheckCircle />
+        <strong>Nenhuma entrega pendente</strong>
+        <p>As entregas aguardando confirmação aparecerão aqui.</p>
       </div>
-
-      <form @submit.prevent="confirmarPeso(entrega)">
-        <label>Peso confirmado (kg)</label>
-        <div class="campo-peso">
-          <input
-            v-model="pesos[entrega.id]"
-            type="number"
-            min="0.01"
-            step="0.01"
-            placeholder="Informe o peso real"
-            required
-          />
-          <button type="submit">Confirmar peso</button>
-        </div>
-      </form>
-    </div>
-
-    <div v-if="entregas.some(e => e.status === 'Confirmada')" class="confirmadas">
-      <h3>Entregas já confirmadas</h3>
 
       <div
-        v-for="entrega in entregas.filter(e => e.status === 'Confirmada')"
+        v-for="entrega in pendentes"
         :key="entrega.id"
-        class="confirmada-item"
+        class="entrega-card"
       >
-        <CheckCircle />
-        <div>
-          <strong>{{ entrega.cooperado }}</strong>
-          <p>{{ entrega.material }} · {{ Number(entrega.pesoConfirmado).toFixed(2) }} kg</p>
+        <div class="entrega-info">
+          <div class="icone"><Recycle /></div>
+
+          <div>
+            <strong>{{ entrega.cooperado }}</strong>
+            <p>{{ entrega.cooperado_email }}</p>
+            <p>
+              {{ entrega.material }} ·
+              {{ formatarData(entrega.data) }}
+            </p>
+
+            <small>
+              Peso informado:
+              {{ Number(entrega.peso).toFixed(2) }} kg
+            </small>
+          </div>
         </div>
-        <span>Confirmada</span>
+
+        <form @submit.prevent="confirmarPeso(entrega)">
+          <label :for="'peso-' + entrega.id">
+            Peso confirmado (kg)
+          </label>
+
+          <div class="campo-peso">
+            <input
+              :id="'peso-' + entrega.id"
+              v-model.number="pesos[entrega.id]"
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="Informe o peso real"
+              required
+            />
+
+            <button
+              type="submit"
+              :disabled="confirmando !== null"
+            >
+              {{
+                confirmando === entrega.id
+                  ? 'Confirmando...'
+                  : 'Confirmar peso'
+              }}
+            </button>
+          </div>
+        </form>
       </div>
-    </div>
+
+      <div v-if="confirmadas.length" class="confirmadas">
+        <h3>Entregas já confirmadas</h3>
+
+        <div
+          v-for="entrega in confirmadas"
+          :key="entrega.id"
+          class="confirmada-item"
+        >
+          <CheckCircle />
+
+          <div>
+            <strong>{{ entrega.cooperado }}</strong>
+            <p>
+              {{ entrega.material }} ·
+              {{ Number(entrega.peso_confirmado).toFixed(2) }} kg
+            </p>
+          </div>
+
+          <span>Confirmada</span>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -173,7 +261,8 @@ onMounted(carregarEntregas)
   font-size: 25px;
 }
 
-.entrega-card, .confirmadas {
+.entrega-card,
+.confirmadas {
   background: white;
   border: 1px solid #e2e9de;
   padding: 22px;
@@ -197,11 +286,13 @@ onMounted(carregarEntregas)
   border-radius: 9px;
 }
 
-.entrega-info strong, .confirmada-item strong {
+.entrega-info strong,
+.confirmada-item strong {
   font-size: 14px;
 }
 
-.entrega-info p, .confirmada-item p {
+.entrega-info p,
+.confirmada-item p {
   font-size: 12px;
   color: #75867a;
   margin: 5px 0;
@@ -233,13 +324,18 @@ onMounted(carregarEntregas)
   outline-color: #39915d;
 }
 
-.campo-peso button {
+button {
   background: #124632;
   color: white;
   border: 0;
   border-radius: 7px;
   padding: 12px 18px;
   cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .vazio {
@@ -257,8 +353,13 @@ onMounted(carregarEntregas)
   margin-bottom: 12px;
 }
 
-.vazio strong { display: block; }
-.vazio p { font-size: 12px; }
+.vazio strong {
+  display: block;
+}
+
+.vazio p {
+  font-size: 12px;
+}
 
 .confirmadas h3 {
   font-size: 15px;
@@ -287,7 +388,7 @@ onMounted(carregarEntregas)
   border-radius: 20px;
 }
 
-@media(max-width: 600px) {
+@media (max-width: 600px) {
   .campo-peso {
     flex-direction: column;
   }

@@ -1,26 +1,26 @@
-export const recompensas = [
-  {
-    id: 1,
-    valor: 5,
-    pontos: 500,
-    parceiro: 'Supermercado parceiro'
-  },
-  {
-    id: 2,
-    valor: 10,
-    pontos: 1000,
-    parceiro: 'Supermercado parceiro'
-  },
-  {
-    id: 3,
-    valor: 15,
-    pontos: 1500,
-    parceiro: 'Supermercado parceiro'
-  },
-  {
-    id: 4,
-    valor: 25,
-    pontos: 2500,
-    parceiro: 'Supermercado parceiro'
-  }
-]
+import { reactive } from 'vue'
+import { buscarRecompensas } from '../services/usuario.js'
+
+// Lista reativa de recompensas
+export const recompensas = reactive([])
+
+// Busca as recompensas cadastradas no banco
+export async function carregarRecompensas() {
+  const dados = await buscarRecompensas()
+
+  const lista = dados.map(recompensa => ({
+    id: recompensa.id,
+    valor: Number(recompensa.valor),
+    pontos: Number(recompensa.pontos),
+    parceiro:
+      recompensa.parceiro || 'Supermercado parceiro'
+  }))
+
+  recompensas.splice(
+    0,
+    recompensas.length,
+    ...lista
+  )
+
+  return recompensas
+}
